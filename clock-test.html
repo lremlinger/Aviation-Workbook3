@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html><head><title>Clock Test</title></head>
+<body>
+<h1>Clock Test</h1>
+<div id="topLocationTime">Loading...</div>
+<button id="refreshHeaderLocation">Update Location</button>
+<script>
+(function(){
+var loc="Click Update Location";
+function pad(n){return String(n).padStart(2,"0")}
+function render(){
+var now=new Date();
+document.getElementById("topLocationTime").innerHTML =
+"Location: "+loc+"<br>UTC: "+pad(now.getUTCHours())+":"+pad(now.getUTCMinutes())+":"+pad(now.getUTCSeconds())+"Z<br>"+
+"Local 24h: "+pad(now.getHours())+":"+pad(now.getMinutes())+":"+pad(now.getSeconds())+"<br>"+
+"Local 12h: "+now.toLocaleTimeString([], {hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true});
+}
+function gps(){
+if(!navigator.geolocation){loc="GPS not supported";render();return;}
+loc="Requesting GPS...";render();
+navigator.geolocation.getCurrentPosition(p=>{loc="Lat "+p.coords.latitude.toFixed(4)+", Lon "+p.coords.longitude.toFixed(4);render();},()=>{loc="GPS denied/unavailable";render();});
+}
+document.getElementById("refreshHeaderLocation").onclick=gps;
+render(); setInterval(render,1000);
+})();
+</script>
+</body></html>

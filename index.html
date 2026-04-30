@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Aviation Preflight Pro</title>
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="stylesheet" href="styles.css?v=merged-clock-v5"/>
+</head>
+<body>
+
+<script id="merged-clock-v5">
+(function(){
+  var locLabel = "Click Update Location";
+  function pad(n){ return String(n).padStart(2, "0"); }
+
+  function render(){
+    var el = document.getElementById("topLocationTime");
+    if(!el) return;
+    var now = new Date();
+    var utc = pad(now.getUTCHours()) + ":" + pad(now.getUTCMinutes()) + ":" + pad(now.getUTCSeconds()) + "Z";
+    var local24 = pad(now.getHours()) + ":" + pad(now.getMinutes()) + ":" + pad(now.getSeconds());
+    var local12 = now.toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit", hour12:true});
+    el.innerHTML =
+      "<strong>Location:</strong> " + locLabel + "<br>" +
+      "<strong>UTC:</strong> " + utc + "<br>" +
+      "<strong>Local 24h:</strong> " + local24 + "<br>" +
+      "<strong>Local 12h:</strong> " + local12;
+  }
+
+  function updateGPS(){
+    if(!navigator.geolocation){
+      locLabel = "GPS not supported";
+      render();
+      return;
+    }
+    locLabel = "Requesting GPS...";
+    render();
+
+    navigator.geolocation.getCurrentPosition(function(pos){
+      var lat = pos.coords.latitude;
+      var lon = pos.coords.longitude;
+      locLabel = "Lat " + lat.toFixed(4) + ", Lon " + lon.toFixed(4);
+
+      var sunLat = document.getElementById("sunLat");
+      var sunLon = document.getElementById("sunLon");
+      var sunHour = document.getElementById("sunHour");
+
+      if(sunLat) sunLat.value = lat.toFixed(5);
+      if(sunLon) sunLon.value = lon.toFixed(5);
+      if(sunHour) sunHour.value = new Date().getUTCHours();
+
+      if(window.calcSunAngle){
+        try { window.calcSunAngle(); } catch(e){}
+      }
+
+      render();
+    }, function(err){
+      locLabel = location.protocol === "https:" ? "GPS denied/unavailable" : "GPS requires HTTPS";
+      render();
+    }, { enableHighAccuracy:true, timeout:15000, maximumAge:30000 });
+  }
+
+  function start(){
+    render();
+    setInterval(render, 1000);
+
+    var btn = document.getElementById("refreshHeaderLocation");
+    if(btn){
+      btn.onclick = function(e){
+        e.preventDefault();
+        updateGPS();
+      };
+    }
+
+    // Try automatically once after page loads.
+    setTimeout(updateGPS, 1000);
+  }
+
+  if(document.readyState === "loading"){
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+
+  window.preflightClockV5 = {render:render, updateGPS:updateGPS};
+})();
+</script>
+
+  <header class="app-header">
+    <div>
+      <h1>✈️ Aviation Preflight Pro</h1>
+      <p>Preflight • ForeFlight Import • IMSAFE • NWKRAFT • Logbook • Currency • Nav Log • E6B</p>
+    </div>
+    <div class="header-tools">
+      <div id="clockVersionBadge" class="version-badge">Merged Clock v5</div>
+      <div id="topLocationTime" class="top-location-time">
+        <strong>Location:</strong> Loading...<br>
+        <strong>UTC:</strong> --:--:--Z<br>
+        <strong>Local 24h:</strong> --:--:--<br>
+        <strong>Local 12h:</strong> --:--:--
+      </div>
+      <button id="refreshHeaderLocation" class="ghost">Refresh Location</button>
+      <button id="installBtn" class="ghost hidden">Install</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="dashboard">Dashboard</button>
+    <button class="tab" data-tab="imsafe">IMSAFE</button>
+    <button class="tab" data-tab="performance">Performance</button>
+    <button class="tab" data-tab="nwkraft">NWKRAFT</button>
+    <button class="tab" data-tab="logbook">Logbook</button>
+    <button class="tab" data-tab="currency">Currency</button>
+    <button class="tab" data-tab="navlog">Nav Log</button>
+    <button class="tab" data-tab="e6b">E6B</button>
+    <button class="tab" data-tab="mission">Mission</button>
+    <button class="tab" data-tab="data">Data</button>
+  </nav>
+
+  <main>
+    <section id="dashboard" class="page active">
+      <div class="hero-card">
+        <h2>Master Preflight Decision</h2>
+        <div id="masterStatus" class="status big">READY</div>
+        <p id="masterReason">Complete preflight, IMSAFE, and risk sections before flight.</p>
+      </div>
+
+      <div class="card">
+        <h2>One-Tap Preflight Mode</h2>
+        <p class="hint">Guided flow: IMSAFE → Weather/NWKRAFT → Performance → Fuel → Final Decision.</p>
+        <button id="startPreflightMode">START PREFLIGHT</button>
+        <button id="ackRiskBtn" class="danger hidden">ACKNOWLEDGE RISK</button>
+        <div id="hardStopList" class="results">No hard stops detected yet.</div>
+      </div>
+
+      <div id="guidedPreflight" class="card hidden">
+        <h2 id="guidedTitle">Guided Preflight</h2>
+        <p id="guidedBody">Step content appears here.</p>
+        <div class="grid two">
+          <button id="guidedPrev">Back</button>
+          <button id="guidedNext">Next</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Auto Weather Pull</h2>
+        <p class="hint">Enter an airport ID and pull METAR/TAF from AviationWeather.gov.</p>
+        <div class="grid three">
+          <label>Airport ID <input id="weatherAirport" placeholder="KAFW"></label>
+          <label>Personal Crosswind Limit KT <input type="number" id="personalXwindLimit" value="15"></label>
+          <label>Personal Ceiling Minimum ft <input type="number" id="personalCeilingMin" value="2000"></label>
+        </div>
+        <button id="fetchWeather">Fetch METAR/TAF</button>
+        <div id="weatherOutput" class="results">No weather loaded yet.</div>
+        <div id="pilotRecommendations" class="results">Pilot recommendations will appear here.</div>
+      </div>
+
+      <div class="card">
+        <h2>Location-Based Preflight</h2>
+        <p class="hint">Uses your device location to find the nearest weather observation station and show the latest METAR/raw observation when available.</p>
+        <button id="useLocation">Use My Location + Nearest METAR</button>
+        <div id="locationOutput" class="results">No location captured.</div>
+      </div>
+
+      <div class="card">
+        <h2>Preflight Section</h2><button class="clear-tab" data-clear="dashboard">Clear Dashboard Fields</button>
+        <div class="grid three">
+          <label>Date <input type="date" id="pfDate"></label>
+          <label>Aircraft ID <input id="pfAircraft" placeholder="N12345"></label>
+          <label>Flight Type
+            <select id="pfType">
+              <option>VFR</option><option>IFR</option><option>Training</option><option>Cross Country</option><option>Commercial</option>
+            </select>
+          </label>
+          <label>Departure <input id="pfDepart" placeholder="KAFW"></label>
+          <label>Destination <input id="pfDest" placeholder="KACT"></label>
+          <label>Alternate <input id="pfAlt" placeholder="Optional"></label>
+        </div>
+        <label>Preflight Notes <textarea id="pfNotes" placeholder="Weather, aircraft, risk, personal minimums..."></textarea></label>
+        <button id="savePreflight">Save Preflight</button>
+      </div>
+
+      <div class="card">
+        <h2>Fuel Reality Check</h2>
+        <div class="grid three">
+          <label>Flight Type
+            <select id="fuelFlightType"><option>VFR</option><option>IFR</option></select>
+          </label>
+          <label>Fuel On Board GAL <input type="number" id="fuelOnBoard" step="0.1"></label>
+          <label>Taxi Fuel GAL <input type="number" id="taxiFuel" step="0.1"></label>
+          <label>Climb Fuel GAL <input type="number" id="climbFuel" step="0.1"></label>
+          <label>Cruise Fuel GAL <input type="number" id="cruiseFuel" step="0.1"></label>
+          <label>Fuel Burn GPH <input type="number" id="fuelBurnGPH" step="0.1"></label>
+        </div>
+        <div id="fuelRealityBox" class="status">NOT CHECKED</div>
+      </div>
+
+      <div class="card">
+        <h2>ForeFlight Flight Import</h2>
+        <p class="hint">Export a flight/logbook CSV from ForeFlight, then upload it here. The app will try to map common ForeFlight columns automatically.</p>
+        <label class="file">Upload ForeFlight CSV <input type="file" id="foreflightImport" accept=".csv,text/csv"></label>
+        <div id="foreflightResult" class="import-preview">No ForeFlight file imported yet.</div>
+      </div>
+
+      <div class="card">
+        <h2>Dashboard Summary</h2>
+        <div id="dashboardSummary" class="summary-grid"></div>
+      </div>
+
+      <div class="card">
+        <h2>Fatigue / IMSAFE Trend Tracking</h2>
+        <div id="trendOutput" class="results">No trend data yet.</div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="dashboard">← Previous Section</button>
+        <button class="next-section" data-current="dashboard">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="imsafe" class="page">
+      <div class="card">
+        <h2>IMSAFE Checklist</h2><button class="clear-tab" data-clear="imsafe">Clear IMSAFE</button>
+        <p class="hint">Score 1–5. Any score of 1 or 2 is automatic NO-GO. Score 3 is CAUTION.</p>
+
+        <div class="grid two">
+          <div class="panel">
+            <h3>Illness</h3>
+            <label>How many days from being sick? <input type="number" id="illnessDays" min="0" step="0.5" placeholder="0"></label>
+            <p class="hint">2 days or less = CAUTION. 3 days or more = GO.</p>
+            <label>Illness Notes <textarea id="illnessNotes"></textarea></label>
+            <div id="illnessBox" class="status">NOT SET</div>
+          </div>
+
+          <div class="panel">
+            <h3>Medication</h3>
+            <label>Score <select id="medicationScore" class="imsafe-score"></select></label>
+            <label>Medication Notes <textarea id="medicationNotes" placeholder="Medication name, dose, side effects, AME/CFI guidance..."></textarea></label>
+            <div id="medicationBox" class="status">NOT SET</div>
+          </div>
+
+          <div class="panel">
+            <h3>Stress</h3>
+            <label>Score <select id="stressScore" class="imsafe-score"></select></label>
+            <label>How many hours under stress? <input type="number" id="stressHours" min="0" step="0.5" placeholder="0"></label>
+            <label>Stress Notes <textarea id="stressNotes"></textarea></label>
+            <div id="stressBox" class="status">NOT SET</div>
+          </div>
+
+          <div class="panel">
+            <h3>Alcohol</h3>
+            <label>Score <select id="alcoholScore" class="imsafe-score"></select></label>
+            <label>Hours since alcohol <input type="number" id="alcoholHours" min="0" step="0.1" placeholder="0"></label>
+            <p class="hint">8 hours or less is automatic NO-GO.</p>
+            <label>Alcohol Notes <textarea id="alcoholNotes"></textarea></label>
+            <div id="alcoholBox" class="status">NOT SET</div>
+          </div>
+
+          <div class="panel">
+            <h3>Fatigue</h3>
+            <label>Score <select id="fatigueScore" class="imsafe-score"></select></label>
+            <label>Fatigue Notes <textarea id="fatigueNotes"></textarea></label>
+            <div id="fatigueBox" class="status">NOT SET</div>
+          </div>
+
+          <div class="panel">
+            <h3>Eating</h3>
+            <label>Score <select id="eatingScore" class="imsafe-score"></select></label>
+            <label>Hours Since Last Eaten <input type="number" id="eatingHours" min="0" step="0.1" placeholder="0"></label>
+            <p class="hint">More than 4 hours = CAUTION. More than 6 hours = NO-GO: go get a snack.</p>
+            <label>Eating Notes <textarea id="eatingNotes"></textarea></label>
+            <div id="eatingBox" class="status">NOT SET</div>
+          </div>
+        </div>
+
+        <div class="card nested">
+          <h2>Sleep Hours & Sleep Debt Awareness</h2>
+          <p class="hint">Sleep debt is calculated against an 8-hour sleep target over the last 3 nights.</p>
+          <div class="grid three">
+            <label>Last Night Sleep Hours <input type="number" id="sleep1" min="0" max="24" step="0.1"></label>
+            <label>2 Nights Ago Sleep Hours <input type="number" id="sleep2" min="0" max="24" step="0.1"></label>
+            <label>3 Nights Ago Sleep Hours <input type="number" id="sleep3" min="0" max="24" step="0.1"></label>
+          </div>
+          <label>Sleep Notes <textarea id="sleepNotes"></textarea></label>
+          <div id="sleepDebtBox" class="status">NOT SET</div>
+        </div>
+
+        <div id="imsafeOverall" class="status big">NOT COMPLETE</div>
+        <button id="saveImsafe">Save IMSAFE</button>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="imsafe">← Previous Section</button>
+        <button class="next-section" data-current="imsafe">Next Section →</button>
+      </div>
+
+    </section>
+
+
+
+
+    <section id="performance" class="page">
+      <div class="card">
+        <h2>Performance</h2><button class="clear-tab" data-clear="performance">Clear Performance</button>
+        <p class="hint">Dedicated performance page with auto calculations and runway warnings. Use POH/AFM charts as final authority.</p>
+
+        <div class="grid three">
+          <label>Runway Available ft <input type="number" id="perf_runway_available" step="1"></label>
+          <label>Safety Buffer %
+            <select id="perf_buffer">
+              <option value="0">0%</option>
+              <option value="15">15%</option>
+              <option value="25">25%</option>
+              <option value="50" selected>50%</option>
+            </select>
+          </label>
+          <label>Field Elevation ft <input type="number" id="perf_field_elevation" step="1"></label>
+          <label>OAT °C <input type="number" id="perf_temperature" step="1"></label>
+          <label>Altimeter / Barometric Pressure inHg <input type="number" id="perf_altimeter" step="0.01" value="29.92"></label>
+          <label>Aircraft Weight lbs <input type="number" id="perf_aircraft_weight" step="1"></label>
+          <label>Max Gross Weight lbs <input type="number" id="perf_max_gross" step="1"></label>
+          <label>Wind Component kt (+ headwind / - tailwind) <input type="number" id="perf_wind_component" step="1"></label>
+          <label>Runway Condition
+            <select id="perf_runway_condition">
+              <option value="dry">Dry</option>
+              <option value="wet">Wet</option>
+              <option value="soft">Soft/Grass</option>
+            </select>
+          </label>
+        </div>
+
+        <h3>Takeoff Performance</h3>
+        <div class="grid three">
+          <label>Normal Takeoff Distance ft <input type="number" id="perf_to_normal_dist" step="1"></label>
+          <label>Normal Ground Roll ft <input type="number" id="perf_to_normal_roll" step="1"></label>
+          <label>Short Field Takeoff Distance ft <input type="number" id="perf_to_short_dist" step="1"></label>
+          <label>Short Field Ground Roll ft <input type="number" id="perf_to_short_roll" step="1"></label>
+          <label>Adjusted Normal Takeoff ft <input id="perf_adj_to_normal" readonly></label>
+          <label>Adjusted Short Field Takeoff ft <input id="perf_adj_to_short" readonly></label>
+        </div>
+
+        <h3>Landing Performance</h3>
+        <div class="grid three">
+          <label>Normal Landing Distance ft <input type="number" id="perf_ldg_normal_dist" step="1"></label>
+          <label>Normal Ground Roll ft <input type="number" id="perf_ldg_normal_roll" step="1"></label>
+          <label>Short Field Landing Distance ft <input type="number" id="perf_ldg_short_dist" step="1"></label>
+          <label>Short Field Ground Roll ft <input type="number" id="perf_ldg_short_roll" step="1"></label>
+          <label>Adjusted Normal Landing ft <input id="perf_adj_ldg_normal" readonly></label>
+          <label>Adjusted Short Field Landing ft <input id="perf_adj_ldg_short" readonly></label>
+        </div>
+
+        <div class="results">
+          <h3>Performance Decision</h3>
+          <p><strong>Pressure Altitude:</strong> <span id="perf_pressure_altitude">—</span></p>
+          <p><strong>Estimated Density Altitude:</strong> <span id="perf_density_altitude">—</span></p>
+          <p><strong>Normal Takeoff:</strong> <span id="perf_warn_to_normal" class="pill">—</span></p>
+          <p><strong>Short Field Takeoff:</strong> <span id="perf_warn_to_short" class="pill">—</span></p>
+          <p><strong>Normal Landing:</strong> <span id="perf_warn_ldg_normal" class="pill">—</span></p>
+          <p><strong>Short Field Landing:</strong> <span id="perf_warn_ldg_short" class="pill">—</span></p>
+          <p><strong>Overall:</strong> <span id="perf_warn_overall" class="pill">—</span></p>
+        </div>
+        <label>Performance Notes <textarea id="performanceNotes"></textarea></label>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="performance">← Previous Section</button>
+        <button class="next-section" data-current="performance">Next Section →</button>
+      </div>
+    </section>
+    <section id="nwkraft" class="page">
+      <div class="card">
+        <h2>NWKRAFT Weather & Flight Briefing</h2><button class="clear-tab" data-clear="nwkraft">Clear NWKRAFT</button>
+        <p class="hint">Use NWKRAFT to organize your weather/flight briefing.</p>
+        <a class="big-link" href="https://aviationweather.gov" target="_blank" rel="noopener">Open AviationWeather.gov</a>
+
+        <div class="grid two">
+          <div class="panel"><h3>N — NOTAMs</h3><label>Notes <textarea id="nwk_notams"></textarea></label></div>
+          <div class="panel"><h3>W — Weather</h3><label>Notes <textarea id="nwk_weather"></textarea></label></div>
+          <div class="panel">
+            <h3>K — Known ATC Delays</h3>
+            <a class="big-link" href="https://nasstatus.faa.gov/" target="_blank" rel="noopener">Open FAA NAS Status</a>
+            <div class="grid two">
+              <label class="check"><input type="checkbox" id="atc_delays_checked"> ATC delays checked</label>
+              <label class="check"><input type="checkbox" id="atc_ground_stops_checked"> Ground stops checked</label>
+              <label class="check"><input type="checkbox" id="atc_tfr_checked"> TFR / flow control considered</label>
+              <label>Time Checked UTC <input type="text" id="atc_utc_time" readonly placeholder="Click stamp UTC"></label>
+            </div>
+            <button id="stampAtcUtc">Stamp UTC Time</button>
+          </div>
+          <div class="panel"><h3>R — Runway Lengths / Requirements</h3><label>Notes <textarea id="nwk_runway"></textarea></label></div>
+          <div class="panel"><h3>A — Alternate / Airspace</h3><label>Notes <textarea id="nwk_alternates"></textarea></label></div>
+          <div class="panel"><h3>F — Fuel Requirements</h3><label>Notes <textarea id="nwk_fuel"></textarea></label></div><div class="panel">
+            <h3>T — Takeoff / Landing Performance Summary</h3>
+            <p class="hint">Auto-filled from the Performance tab.</p>
+            <label>Performance Summary Notes <textarea id="nwk_takeoff" readonly></textarea></label>
+          </div>
+        </div>
+        <button id="saveNwkraft">Save NWKRAFT</button>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="nwkraft">← Previous Section</button>
+        <button class="next-section" data-current="nwkraft">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="logbook" class="page">
+      <div class="card">
+        <h2>Logbook</h2><button class="clear-tab" data-clear="logbookForm">Clear Logbook Entry</button>
+        <p class="hint">Manual entry or imported from ForeFlight/CSV.</p>
+        <div class="grid three">
+          <label>Date <input type="date" id="logDate"></label>
+          <label>Aircraft ID <input id="logAircraft" placeholder="N12345"></label>
+          <label>Route <input id="logRoute" placeholder="KAFW-KACT"></label>
+          <label>Total Time <input type="number" step="0.1" id="logTotal"></label>
+          <label>Single Engine <input type="number" step="0.1" id="logSingle"></label>
+          <label>Multi Engine <input type="number" step="0.1" id="logMulti"></label>
+          <label>Turbine Time <input type="number" step="0.1" id="logTurbine"></label>
+          <label>PIC <input type="number" step="0.1" id="logPIC"></label>
+          <label>Solo <input type="number" step="0.1" id="logSolo"></label>
+          <label>SIC <input type="number" step="0.1" id="logSIC"></label>
+          <label>XC <input type="number" step="0.1" id="logXC"></label>
+          <label>Instrument <input type="number" step="0.1" id="logInstrument"></label>
+          <label>Simulated Instrument <input type="number" step="0.1" id="logSimInst"></label>
+          <label>Simulator <input type="number" step="0.1" id="logSimulator"></label>
+          <label>Night <input type="number" step="0.1" id="logNight"></label>
+          <label>Dual Received <input type="number" step="0.1" id="logDualReceived"></label>
+          <label>Dual Given <input type="number" step="0.1" id="logDualGiven"></label>
+          <label>Landings Day <input type="number" step="1" id="logLandDay"></label>
+          <label>Landings Night <input type="number" step="1" id="logLandNight"></label>
+        </div>
+        <label>Notes <textarea id="logNotes"></textarea></label>
+        <button id="saveLog">Save Logbook Entry</button>
+      </div>
+      <div class="card">
+        <h2>Recent Logbook Entries</h2>
+        <div id="logList" class="list"></div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="logbook">← Previous Section</button>
+        <button class="next-section" data-current="logbook">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="currency" class="page">
+      <div class="card">
+        <h2>Instrument Currency</h2><button class="clear-tab" data-clear="currencyForm">Clear Currency Entry</button>
+        <p class="hint">Add one or multiple approaches. Status reads 6 calendar months from last qualifying entry.</p>
+        <div class="grid three">
+          <label>Airport <input id="approachAirport" list="airportOptions" placeholder="Type airport ID, ex: KAFW"><datalist id="airportOptions"></datalist></label>
+          <label>Type of Approach
+            <select id="approachType">
+              <option>ILS</option><option>LOC</option><option>RNAV GPS</option><option>VOR</option><option>NDB</option><option>Localizer Back Course</option><option>Visual</option><option>Contact</option><option>Other</option>
+            </select>
+          </label>
+          <label>Date <input type="date" id="approachDate" title="Tap/click for calendar popup"></label>
+          <label>Number of Approaches <input type="number" id="approachCount" min="1" step="1" value="1"></label>
+          <label>Holding Done?
+            <select id="holdingDone"><option value="yes">Yes</option><option value="no">No</option></select>
+          </label>
+          <label>Intercept/Track Done?
+            <select id="trackingDone"><option value="yes">Yes</option><option value="no">No</option></select>
+          </label>
+        </div>
+        <label>Currency Notes <textarea id="currencyNotes"></textarea></label>
+        <button id="addApproach">Add Approach Entry</button>
+        <div id="currencyStatus" class="status big">NOT CURRENT</div>
+      </div>
+      <div class="card">
+        <h2>Approach Entries</h2>
+        <div id="approachList" class="list"></div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="currency">← Previous Section</button>
+        <button class="next-section" data-current="currency">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="navlog" class="page">
+      <div class="card">
+        <h2>Nav Log</h2><button class="clear-tab" data-clear="navlog">Clear Nav Log Form</button>
+        <p class="hint">Automatic calculations update as you type.</p>
+        <div class="grid three">
+          <label>Leg Title <input id="navLegTitle" placeholder="Leg 1: KAFW to KACT"></label>
+          <label>Magnetic Course ° <input type="number" id="navMC" step="1"></label>
+          <label>Wind Speed KT <input type="number" id="navWindSpeed" step="1"></label>
+          <label>Wind Direction ° <input type="number" id="navWindDir" step="1"></label>
+          <label>Magnetic Heading ° <input type="number" id="navMH" step="1"></label>
+          <label>True Airspeed KT <input type="number" id="navTAS" step="1"></label>
+          <label>Ground Speed KT <input type="number" id="navGS" step="1" placeholder="Auto if blank"></label>
+          <label>Leg Distance NM <input type="number" id="navLegDistance" step="0.1"></label>
+          <label>Leg Remaining NM <input type="number" id="navLegRemaining" step="0.1" placeholder="Auto"></label>
+          <label>Fuel Rate GPH <input type="number" id="navFuelRate" step="0.1"></label>
+          <label>Fuel On Board GAL <input type="number" id="navFuelOnboard" step="0.1"></label>
+          <label>Fuel Remaining GAL <input type="number" id="navFuelRemaining" step="0.1" placeholder="Auto"></label>
+        </div>
+        <div class="results">
+          <p><strong>Calculated Magnetic Heading:</strong> <span id="calcHeading">—</span></p>
+          <p><strong>Calculated Ground Speed:</strong> <span id="calcGroundspeed">—</span></p>
+          <p><strong>Leg Time:</strong> <span id="calcLegTime">—</span></p>
+          <p><strong>Fuel to Leg:</strong> <span id="calcFuelLeg">—</span></p>
+          <p><strong>Fuel Remaining:</strong> <span id="calcFuelRemaining">—</span></p>
+          <p><strong>Fuel Status:</strong> <span id="calcFuelStatus" class="pill">—</span></p>
+        </div>
+        <label>Nav Notes <textarea id="navNotes"></textarea></label>
+        <button id="saveNav">Save Nav Leg</button>
+        <button id="logThisFlight">Log This Flight</button>
+      </div>
+      <div class="card">
+        <h2>Saved Nav Legs</h2>
+        <div id="navList" class="list"></div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="navlog">← Previous Section</button>
+        <button class="next-section" data-current="navlog">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="e6b" class="page">
+      <div class="card">
+        <h1>E6B Calculator</h1><button class="clear-tab" data-clear="e6b">Clear E6B</button>
+        <p class="hint">Quick aviation calculations. Use official POH/performance charts for final flight decisions.</p>
+
+        <h2>Weather</h2>
+        <div class="grid three">
+          <label>Field Elevation ft <input type="number" id="wxFieldElev"></label>
+          <label>Altimeter / Barometric Pressure inHg <input type="number" id="wxAltimeter" step="0.01" value="29.92"></label>
+          <label>Pressure Altitude ft <input type="number" id="wxPA" placeholder="Auto if blank"></label>
+          <label>OAT °C <input type="number" id="wxOAT"></label>
+          <label>Runway Heading ° <input type="number" id="wxRunway"></label>
+          <label>Wind Direction ° <input type="number" id="wxWindDir"></label>
+          <label>Wind Speed KT <input type="number" id="wxWindSpeed"></label>
+          <label>Temp/Dewpoint Spread °C <input type="number" id="wxSpread"></label>
+          <label>Freezing Level Temp °C <input type="number" id="wxFreezingTemp"></label>
+          <label>Aircraft Tire PSI <input type="number" id="wxTirePsi"></label>
+        </div>
+        <div class="grid three calc-grid">
+          <label>Density Altitude <input id="wxDA" readonly></label>
+          <label>Crosswind <input id="wxCrosswind" readonly></label>
+          <label>Headwind/Tailwind <input id="wxHeadTail" readonly></label>
+          <label>Cloud Base AGL <input id="wxCloudBase" readonly></label>
+          <label>Freezing Level <input id="wxFreezing" readonly></label>
+          <label>Hydroplane Speed <input id="wxHydroplane" readonly></label>
+        </div>
+
+        <h2>Preflight</h2>
+        <div class="grid three">
+          <label>Planned True Airspeed KT <input type="number" id="pfTAS"></label>
+          <label>Course ° <input type="number" id="pfCourse"></label>
+          <label>Wind Direction ° <input type="number" id="pfWindDir"></label>
+          <label>Wind Speed KT <input type="number" id="pfWindSpeed"></label>
+          <label>Variation ° East + / West - <input type="number" id="pfVariation"></label>
+          <label>Deviation ° East + / West - <input type="number" id="pfDeviation"></label>
+          <label>Leg Distance NM <input type="number" id="pfDistance"></label>
+          <label>Fuel Burn GPH <input type="number" id="pfFuelBurn"></label>
+          <label>Fuel On Board GAL <input type="number" id="pfFuelBoard"></label>
+          <label>Groundspeed KT <input type="number" id="pfGSManual" placeholder="Auto if blank"></label>
+        </div>
+        <div class="grid three calc-grid">
+          <label>Heading & Groundspeed <input id="pfHeadingGS" readonly></label>
+          <label>Compass Heading <input id="pfCompass" readonly></label>
+          <label>Leg Time <input id="pfLegTime" readonly></label>
+          <label>Fuel Required <input id="pfFuelReq" readonly></label>
+          <label>Endurance <input id="pfEndurance" readonly></label>
+          <label>Pivotal Altitude <input id="pfPivotal" readonly></label>
+        </div>
+
+        <h2>In-Flight</h2>
+        <div class="grid three">
+          <label>Actual True Airspeed KT <input type="number" id="ifTAS"></label>
+          <label>Heading ° <input type="number" id="ifHeading"></label>
+          <label>Track/Course ° <input type="number" id="ifTrack"></label>
+          <label>Groundspeed KT <input type="number" id="ifGS"></label>
+          <label>Fuel Used GAL <input type="number" id="ifFuelUsed"></label>
+          <label>Flight Time Hours <input type="number" id="ifTimeHours" step="0.1"></label>
+          <label>Distance Flown NM <input type="number" id="ifDistance"></label>
+          <label>Indicated Altitude ft <input type="number" id="ifIndAlt"></label>
+          <label>Pressure Altitude ft <input type="number" id="ifPA"></label>
+          <label>OAT °C <input type="number" id="ifOAT"></label>
+          <label>Altitude to Lose ft <input type="number" id="ifAltLose"></label>
+          <label>Groundspeed for Descent KT <input type="number" id="ifDescGS"></label>
+          <label>Glide Ratio <input type="number" id="ifGlideRatio" step="0.1" placeholder="9"></label>
+          <label>Altitude AGL ft <input type="number" id="ifAGL"></label>
+        </div>
+        <div class="grid three calc-grid">
+          <label>Actual TAS <input id="ifActualTAS" readonly></label>
+          <label>Wind Speed/Direction <input id="ifWind" readonly></label>
+          <label>Groundspeed <input id="ifGroundspeed" readonly></label>
+          <label>Fuel Per Hour <input id="ifFuelPH" readonly></label>
+          <label>Distance Flown <input id="ifDistanceOut" readonly></label>
+          <label>Actual True Altitude <input id="ifTrueAlt" readonly></label>
+          <label>Top of Descent <input id="ifTOD" readonly></label>
+          <label>Required Rate of Descent <input id="ifROD" readonly></label>
+          <label>Glide Distance <input id="ifGlide" readonly></label>
+        </div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="e6b">← Previous Section</button>
+        <button class="next-section" data-current="e6b">Next Section →</button>
+      </div>
+
+    </section>
+
+
+    <section id="mission" class="page">
+      <div class="card">
+        <h2>Mission Mode / Rotation Tracker</h2><button class="clear-tab" data-clear="mission">Clear Mission</button>
+        <p class="hint">Built for long rotations and real ops: track day of rotation, fatigue, daylight, and notes.</p>
+        <div class="grid three">
+          <label>Rotation Start Date <input type="date" id="missionStart"></label>
+          <label>Rotation Length Days <input type="number" id="missionLength" value="30"></label>
+          <label>Days Off After Rotation <input type="number" id="missionDaysOff" value="12"></label>
+          <label>Wake Time <input type="time" id="missionWake"></label>
+          <label>Planned Duty Start <input type="time" id="missionDutyStart"></label>
+          <label>Planned Duty End <input type="time" id="missionDutyEnd"></label>
+        </div>
+        <div class="card nested">
+          <h2>Sun Angle</h2>
+          <p class="hint">Enter location/time or use captured GPS. Includes a movable time slider. For detailed map view, open SunCalc.</p>
+          <a class="big-link" href="https://www.suncalc.org/" target="_blank" rel="noopener">Open SunCalc.org</a>
+          <div class="grid three">
+            <label>Latitude <input type="number" id="sunLat" step="0.0001"></label>
+            <label>Longitude <input type="number" id="sunLon" step="0.0001"></label>
+            <label>Date <input type="date" id="sunDate"></label>
+            <label>UTC Hour Slider <input type="range" id="sunHour" min="0" max="23" step="1" value="12" class="wide-slider"></label>
+            <label>UTC Hour <input id="sunHourOut" readonly></label>
+            <label>Sun Altitude / Elevation <input id="sunAngleOut" readonly></label>
+            <label>Sun Azimuth <input id="sunAzimuthOut" readonly></label>
+            <label>Current Actual Sun Angle <input id="sunCurrentOut" readonly></label>
+            <label>Sun Status <input id="sunStatusOut" readonly></label>
+            <button id="recalcSunAngle" type="button">Recalculate Sun Angle</button>
+          </div>
+        </div>
+        <label>Mission Notes <textarea id="missionNotes" placeholder="Hotel, aircraft, route, fatigue, pressure, ops notes..."></textarea></label>
+        <button id="saveMission">Save Mission Day</button>
+        <div id="missionStatus" class="status">NOT SET</div>
+      </div>
+      <div class="card">
+        <h2>Mission History</h2>
+        <div id="missionList" class="list"></div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="mission">← Previous Section</button>
+        <button class="next-section" data-current="mission">Next Section →</button>
+      </div>
+
+    </section>
+
+    <section id="data" class="page">
+      <div class="card">
+        <h2>Data / Backup</h2>
+        <button id="exportJson">Export Backup JSON</button>
+        <button id="exportLogCsv">Export Logbook CSV</button>
+        <button id="exportApproachCsv">Export Approaches CSV</button>
+        <label class="file">Import Backup JSON <input type="file" id="importJson" accept=".json"></label>
+        <label class="file">Import Logbook CSV <input type="file" id="importLogCsv" accept=".csv,text/csv"></label>
+        <button id="buildPrintSheet">Build Printable Ops Sheet</button>
+        <button onclick="window.print()">Print / Save PDF</button>
+        <button id="clearData" class="danger">Clear All App Data</button>
+        <h2>Saved Section Collection</h2>
+        <div id="savedSectionCollection" class="list"></div>
+        <div id="printSheet" class="print-sheet"></div>
+      </div>
+      <div class="section-nav">
+        <button class="prev-section" data-current="data">← Previous Section</button>
+        <button class="next-section" data-current="data">Next Section →</button>
+      </div>
+
+    </section>
+  </main>
+
+  <footer>
+    <p>For training and personal risk management only. Always comply with FARs, POH/AFM, weather briefings, instructor/company SOPs, and good aeronautical decision making.</p>
+  </footer>
+
+  <script src="app.js?v=merged-clock-v5"></script>
+</body>
+</html>
